@@ -1,4 +1,4 @@
-name: Build Acode2 APK
+name: Build Acode CM APK
 
 on:
   push:
@@ -19,20 +19,25 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Clone official Acode2
+      - name: Clone official Acode
         run: |
-          git clone --branch codemirror https://github.com/Acode-Foundation/Acode2.git
-          cd Acode2
+          git clone https://github.com/Acode-Foundation/Acode.git
+          cd Acode
           COMMIT_SHA=$(git rev-parse --short HEAD)
           echo "COMMIT_SHA=$COMMIT_SHA" >> $GITHUB_ENV
 
       - name: Merge Build files
-        run: rsync -av --exclude='Acode2' ./ Acode2/
+        run: rsync -av --exclude='Acode' ./ Acode/
 
       - name: Update package name
         run: |
-          find . -type f -exec sed -i '/com\.foxdebug\.acode2/!s/com\.foxdebug\.acode/com.foxdebug.acode2/g' {} +
-        working-directory: Acode2
+          find . -type f -exec sed -i 's/com\.foxdebug\.acode\b/com.foxdebug.acode.codemirror/g' {} +
+        working-directory: Acode
+
+      - name: Change app name in config.xml
+        run: |
+          sed -i 's/<name>.*<\/name>/<name>Acode CM<\/name>/' config.xml
+        working-directory: Acode
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -47,7 +52,7 @@ jobs:
 
       - name: Install Node.js Packages
         run: npm install
-        working-directory: Acode2
+        working-directory: Acode
 
       - name: Install Bun
         run: |
@@ -59,26 +64,33 @@ jobs:
 
       - name: Run npm setup
         run: npm run setup
-        working-directory: Acode2
+        working-directory: Acode
 
       - name: Build paid dev APK
         run: |
           node utils/storage_manager.mjs y
           npm run build paid dev apk
-        working-directory: Acode2
+        working-directory: Acode
 
       - name: Create Pre-Release and Upload APK
         uses: ncipollo/release-action@v1
         with:
           tag: pre-release
-          name: Acode2 APK
+          name: Acode CM APK
           body: |
-            Pre-release **Acode2** built from `codemirror` branch.
+            ## Acode CM Pre-Release APK
 
-            - Commit: [${{ env.COMMIT_SHA }}](https://github.com/Acode-Foundation/Acode2/commit/${{ env.COMMIT_SHA }})
-            - Build: Debug APK
-            - Package: `com.foxdebug.acode2` (can be installed alongside official Acode)
-          artifacts: Acode2/platforms/android/app/build/outputs/apk/debug/app-debug.apk
+            This pre-release build is created from the **codemirror version of Acode**.  
+            The app has been repackaged as **Acode CM** so it can be installed alongside the official Acode app.
+
+            **Details:**
+            - Commit SHA: [${{ env.COMMIT_SHA }}](https://github.com/Acode-Foundation/Acode/commit/${{ env.COMMIT_SHA }})
+            - Build Type: Debug APK
+            - Package Name: `com.foxdebug.acode.codemirror`
+            - App Name: `Acode CM`
+
+            You can install this APK on your device without replacing your original Acode installation.
+          artifacts: Acode/platforms/android/app/build/outputs/apk/debug/app-debug.apk
           allowUpdates: true
           replacesArtifacts: true
           token: ${{ secrets.GITHUB_TOKEN }}
