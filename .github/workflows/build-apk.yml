@@ -1,12 +1,19 @@
-name: Build Acode CM APK
+name: Build Acode APK
 
 on:
   push:
     branches:
       - main
+
   workflow_dispatch:
+    inputs:
+      branch:
+        description: "Acode branch to build"
+        required: true
+        default: "main"
+
   schedule:
-    - cron: '0 0 * * *' # Runs every day at 00:00 UTC
+    - cron: "0 0 * * *"
 
 permissions:
   contents: write
@@ -15,29 +22,43 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      ACODE_BRANCH: ${{ github.event.inputs.branch || 'main' }}
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Clone official Acode
         run: |
-          git clone https://github.com/Acode-Foundation/Acode.git
+          git clone --branch "$ACODE_BRANCH" --single-branch https://github.com/Acode-Foundation/Acode.git
           cd Acode
+
           COMMIT_SHA=$(git rev-parse --short HEAD)
-          echo "COMMIT_SHA=$COMMIT_SHA" >> $GITHUB_ENV
+          echo "COMMIT_SHA=$COMMIT_SHA" >> "$GITHUB_ENV"
 
       - name: Merge Build files
         run: rsync -av --exclude='Acode' ./ Acode/
 
       - name: Update package name
-        run: |
-          find . -type f -exec sed -i 's/com\.foxdebug\.acode\b/com.foxdebug.acode.codemirror/g' {} +
         working-directory: Acode
+        run: |
+          PACKAGE_SUFFIX=$(echo "$ACODE_BRANCH" | tr '[:upper:]/' '[:lower:]-')
+          PACKAGE_NAME="com.foxdebug.acode.$PACKAGE_SUFFIX"
 
-      - name: Change app name in config.xml
-        run: |
-          sed -i 's/<name>.*<\/name>/<name>Acode CM<\/name>/' config.xml
+          find . -type f -exec sed -i \
+            "s/com\.foxdebug\.acode\b/$PACKAGE_NAME/g" {} +
+
+          echo "PACKAGE_NAME=$PACKAGE_NAME" >> "$GITHUB_ENV"
+
+      - name: Change app name
         working-directory: Acode
+        run: |
+          APP_NAME="Acode ${ACODE_BRANCH^^}"
+
+          sed -i "s|<name>.*</name>|<name>$APP_NAME</name>|" config.xml
+
+          echo "APP_NAME=$APP_NAME" >> "$GITHUB_ENV"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -48,48 +69,52 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 'lts/*'
+          node-version: lts/*
 
       - name: Install Node.js Packages
-        run: npm install
         working-directory: Acode
+        run: npm install
 
       - name: Install Bun
         run: |
           curl -fsSL https://bun.sh/install | bash
-          echo "$HOME/.bun/bin" >> $GITHUB_PATH
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
 
       - name: Install Cordova CLI
         run: npm install -g cordova
 
       - name: Run npm setup
-        run: npm run setup
         working-directory: Acode
+        run: npm run setup
 
-      - name: Build paid dev APK
+      - name: Build APK
+        working-directory: Acode
         run: |
           node utils/storage_manager.mjs y
           npm run build paid dev apk
-        working-directory: Acode
 
-      - name: Create Pre-Release and Upload APK
+      - name: Generate release notes
+        run: |
+          cat > release.md <<EOF
+          ## ${APP_NAME} APK
+
+          **Source Branch:** \`${ACODE_BRANCH}\`
+
+          **Commit:** ${COMMIT_SHA}
+
+          **Package:** \`${PACKAGE_NAME}\`
+
+          **App Name:** \`${APP_NAME}\`
+
+          Built automatically from the selected Acode branch.
+          EOF
+
+      - name: Create Pre-Release
         uses: ncipollo/release-action@v1
         with:
           tag: pre-release
-          name: Acode CM APK
-          body: |
-            ## Acode CM Pre-Release APK
-
-            This pre-release build is created from the **codemirror version of Acode**.  
-            The app has been repackaged as **Acode CM** so it can be installed alongside the official Acode app.
-
-            **Details:**
-            - Commit SHA: [${{ env.COMMIT_SHA }}](https://github.com/Acode-Foundation/Acode/commit/${{ env.COMMIT_SHA }})
-            - Build Type: Debug APK
-            - Package Name: `com.foxdebug.acode.codemirror`
-            - App Name: `Acode CM`
-
-            You can install this APK on your device without replacing your original Acode installation.
+          name: Acode ${{ env.ACODE_BRANCH }} APK
+          bodyFile: release.md
           artifacts: Acode/platforms/android/app/build/outputs/apk/debug/app-debug.apk
           allowUpdates: true
           replacesArtifacts: true
