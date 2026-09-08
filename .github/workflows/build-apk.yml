@@ -6,14 +6,6 @@ on:
       - main
 
   workflow_dispatch:
-    inputs:
-      branch:
-        description: "Acode branch to build"
-        required: true
-        default: "main"
-
-  schedule:
-    - cron: "0 0 * * *"
 
 permissions:
   contents: write
@@ -23,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      ACODE_BRANCH: ${{ github.event.inputs.branch || 'main' }}
+      ACODE_BRANCH: ace
 
     steps:
       - name: Checkout Repository
@@ -106,7 +98,7 @@ jobs:
 
           **App Name:** \`${APP_NAME}\`
 
-          Built automatically from the selected Acode branch.
+          Built automatically from the Acode \`${ACODE_BRANCH}\` branch.
           EOF
 
       - name: Create Pre-Release
